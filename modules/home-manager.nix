@@ -21,8 +21,8 @@ in
 
     package = mkOption {
       type = types.package;
-      default = pkgs.llm-agents.antigravity or pkgs.antigravity;
-      defaultText = literalExpression "pkgs.llm-agents.antigravity";
+      default = pkgs.llm-agents.antigravity-cli or pkgs.antigravity-cli;
+      defaultText = literalExpression "pkgs.llm-agents.antigravity-cli";
       description = "The antigravity CLI package to install.";
     };
 
