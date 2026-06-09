@@ -47,6 +47,45 @@ in
       '';
     };
 
+    mcpServers = mkOption {
+      type = types.attrsOf types.attrs;
+      default = { };
+      example = literalExpression ''
+        {
+          context7 = {
+            command = "npx";
+            args = [ "-y" "@upstash/context7-mcp" ];
+          };
+          developer-knowledge = {
+            serverUrl = "https://developerknowledge.googleapis.com/mcp";
+          };
+        }
+      '';
+      description = ''
+        Global MCP servers, written as `{ "mcpServers": { ... } }` to each
+        path in `mcpConfigPaths`. Values use Antigravity's native shape: stdio
+        `{ command; args?; env?; }` or remote `{ serverUrl; headers?; oauth?; }`
+        (note `serverUrl`, NOT `url`/`httpUrl`; no top-level `timeout`). MCP is
+        stored in a dedicated `mcp_config.json`, NOT `settings.json`. Merged via
+        a jq deep-merge on activation; skipped entirely when empty.
+      '';
+    };
+
+    mcpConfigPaths = mkOption {
+      type = types.listOf types.str;
+      default = [
+        ".gemini/antigravity-cli/mcp_config.json"
+        ".gemini/config/mcp_config.json"
+      ];
+      description = ''
+        Home-relative paths that receive the generated `mcp_config.json`.
+        Antigravity's global MCP path is mid-migration; both the legacy
+        (`~/.gemini/antigravity-cli/`) and the new shared (`~/.gemini/config/`)
+        locations load, so both are written by default. Pin to a single path
+        if your installed `agy` version warrants.
+      '';
+    };
+
     extraPackages = mkOption {
       type = types.listOf types.package;
       default = [ ];
@@ -71,27 +110,57 @@ in
       }) cfg.plugins
     );
 
-    home.activation = optionalAttrs (cfg.settings != { }) {
-      copyAntigravityCliConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        configFile=${config.home.homeDirectory}/.gemini/antigravity-cli/settings.json
-        generatedConfig=${pkgs.writeText "antigravity-cli-settings.json" (builtins.toJSON cfg.settings)}
+    home.activation =
+      (optionalAttrs (cfg.settings != { }) {
+        copyAntigravityCliConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          configFile=${config.home.homeDirectory}/.gemini/antigravity-cli/settings.json
+          generatedConfig=${pkgs.writeText "antigravity-cli-settings.json" (builtins.toJSON cfg.settings)}
 
-        run mkdir -p ${config.home.homeDirectory}/.gemini/antigravity-cli
+          run mkdir -p ${config.home.homeDirectory}/.gemini/antigravity-cli
 
-        if [[ -L "$configFile" ]]; then
-          run unlink "$configFile"
-        fi
+          if [[ -L "$configFile" ]]; then
+            run unlink "$configFile"
+          fi
 
-        if [[ -f "$configFile" ]]; then
-          tmpFile=$(mktemp)
-          run ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "$configFile" "$generatedConfig" > "$tmpFile"
-          run mv "$tmpFile" "$configFile"
-        else
-          run cp "$generatedConfig" "$configFile"
-        fi
+          if [[ -f "$configFile" ]]; then
+            tmpFile=$(mktemp)
+            run ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "$configFile" "$generatedConfig" > "$tmpFile"
+            run mv "$tmpFile" "$configFile"
+          else
+            run cp "$generatedConfig" "$configFile"
+          fi
 
-        run chmod 600 "$configFile"
-      '';
-    };
+          run chmod 600 "$configFile"
+        '';
+      })
+      // (optionalAttrs (cfg.mcpServers != { }) {
+        copyAntigravityCliMcp = lib.hm.dag.entryAfter [ "writeBoundary" ] (
+          let
+            generatedMcp = pkgs.writeText "antigravity-mcp-config.json" (
+              builtins.toJSON { mcpServers = cfg.mcpServers; }
+            );
+            mergeOne = rel: ''
+              mcpFile=${config.home.homeDirectory}/${rel}
+
+              run mkdir -p "$(dirname "$mcpFile")"
+
+              if [[ -L "$mcpFile" ]]; then
+                run unlink "$mcpFile"
+              fi
+
+              if [[ -f "$mcpFile" ]]; then
+                tmpFile=$(mktemp)
+                run ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "$mcpFile" ${generatedMcp} > "$tmpFile"
+                run mv "$tmpFile" "$mcpFile"
+              else
+                run cp ${generatedMcp} "$mcpFile"
+              fi
+
+              run chmod 600 "$mcpFile"
+            '';
+          in
+          lib.concatMapStrings mergeOne cfg.mcpConfigPaths
+        );
+      });
   };
 }
