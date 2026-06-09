@@ -68,6 +68,7 @@ programs.antigravity-cli-nix = {
   package       = pkgs.llm-agents.antigravity;       # default
   plugins       = [ ... ];                           # list of mkPlugin derivations
   settings      = { ... };                           # ~/.gemini/antigravity-cli/settings.json
+  mcpServers    = { ... };                           # global mcp_config.json (see below)
   extraPackages = [ ... ];                           # extra packages installed alongside
 };
 ```
@@ -76,6 +77,25 @@ Each plugin's `passthru.meta.name` determines its install path under
 `~/.gemini/antigravity-cli/plugins/<name>/`. Settings are merged into the
 existing `settings.json` via `jq -s '.[0] * .[1]'` (user-managed keys
 preserved).
+
+### MCP servers
+
+`programs.antigravity-cli-nix.mcpServers` writes `{ "mcpServers": { ... } }` to
+each path in `mcpConfigPaths` (defaults to both
+`~/.gemini/antigravity-cli/mcp_config.json` and `~/.gemini/config/mcp_config.json`,
+since Antigravity's global MCP path is mid-migration and both load).
+Remote servers use `serverUrl` (not `url`/`httpUrl`).
+
+```nix
+programs.antigravity-cli-nix.mcpServers = {
+  context7 = { command = "npx"; args = [ "-y" "@upstash/context7-mcp" ]; };
+  dev-knowledge = { serverUrl = "https://developerknowledge.googleapis.com/mcp"; };
+};
+```
+
+Merged via the same `jq` deep-merge as `settings.json`; skipped entirely when
+empty. MCP lives in a dedicated `mcp_config.json` — Antigravity does not read
+server definitions from `settings.json`.
 
 ## License
 
