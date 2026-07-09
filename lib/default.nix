@@ -39,12 +39,26 @@ let
     '';
 
   # ─── mkAgent ──────────────────────────────────────────────
-  # $out/agents/<name>.md (markdown + YAML frontmatter).
+  # $out/agents/<name>.md (markdown + YAML frontmatter). `tools`/`model` are
+  # optional and only emitted when set, so existing `{ name; description; }`
+  # callers are unaffected. `tools` restricts the subagent's tool access
+  # (Agent Manager); `model` pins its reasoning model.
   mkAgent =
-    { name, description }:
+    {
+      name,
+      description,
+      tools ? [ ],
+      model ? null,
+    }:
     body:
     let
-      frontmatter = "---\nname: ${name}\ndescription: ${description}\n---";
+      fmFields = [
+        "name: ${name}"
+        "description: ${description}"
+      ]
+      ++ optional (tools != [ ]) "tools: ${concatStringsSep ", " tools}"
+      ++ optional (model != null) "model: ${model}";
+      frontmatter = "---\n" + concatStringsSep "\n" fmFields + "\n---";
       agentMd = pkgs.writeText "agy-agent-${name}-md" (frontmatter + "\n\n" + body);
     in
     pkgs.runCommand "agy-agent-${name}" { } ''
